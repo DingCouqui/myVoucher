@@ -158,6 +158,14 @@ public final class DatabaseManager implements AutoCloseable {
         HikariDataSource current = dataSource;
         dataSource = null;
         if (current != null && !current.isClosed()) {
+            try (Connection connection = current.getConnection();
+                 Statement statement = connection.createStatement()) {
+                // Fold the WAL back into the main file on graceful shutdown so the data file
+                // can be backed up or moved immediately after the pool closes.
+                statement.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+            } catch (SQLException e) {
+                logger.log(Level.WARNING, "SQLite WAL checkpoint failed during shutdown", e);
+            }
             current.close();
         }
     }

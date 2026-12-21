@@ -5,6 +5,7 @@ import dev.myvoucher.config.ConfigurationException;
 import dev.myvoucher.config.PluginConfiguration;
 import dev.myvoucher.config.TreasuryType;
 import dev.myvoucher.database.DatabaseManager;
+import dev.myvoucher.database.MigrationManager;
 import dev.myvoucher.economy.EconomyService;
 import dev.myvoucher.economy.VaultEconomyLocator;
 import dev.myvoucher.i18n.MessageService;
@@ -151,7 +152,11 @@ public class MyVoucherPlugin extends JavaPlugin {
         databaseStartup = CompletableFuture.runAsync(() -> {
             try {
                 manager.open();
-                getLogger().info("SQLite database ready: " + databasePath);
+                MigrationManager migrator = MigrationManager.builtIn();
+                int applied = migrator.migrate(manager);
+                int schemaVersion = migrator.currentVersion(manager);
+                getLogger().info("SQLite database ready: " + databasePath
+                        + " (schemaVersion=" + schemaVersion + ", appliedMigrations=" + applied + ")");
             } catch (Exception e) {
                 getLogger().log(Level.SEVERE, "Failed to open SQLite database: " + databasePath, e);
                 scheduleDatabaseFailure();

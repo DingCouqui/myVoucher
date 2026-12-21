@@ -102,7 +102,7 @@ infrastructure（SQLite、Vault、Paper、Oraxen、Nexo）实现接口
 - 金额一律 `INTEGER` minor units，不使用 `REAL`/`FLOAT`。每个批次在发行时快照货币精度 `currency_scale`，旧批次不会因服务器精度配置改变而漂移。
 - SQLite 建连时启用 `WAL`、`foreign_keys=ON`、合理的 `busy_timeout`；金融记账建议 `synchronous=FULL`。所有写事务通过受控执行器串行提交，事务内不等待主线程或 Vault 返回。
 - `DatabaseManager` 使用 HikariCP 单连接池（SQLite 单写者）；配置项 `database.file` 默认 `data/myvoucher.db`（相对插件数据目录）、`database.busy-timeout-ms` 默认 5000。插件只能在专用数据库线程上调用阻塞 JDBC，启动时异步打开并在停服时等待连接池完全关闭。
-- 显式迁移：`schema_version` 记录顺序版本；迁移在事务内执行，失败不半途升级。不得每次启动重建业务表。升级前应能备份。
+- 显式迁移：`schema_version` 记录顺序版本；迁移在事务内执行，失败不半途升级。不得每次启动重建业务表。升级前应能备份。当前内置迁移为 `db/migration/V001__initial_schema.sql`，由 `MigrationManager` 在数据库打开后、对插件数据目录的数据库文件执行。
 - 所有关键实体都有主键或唯一约束。对额度的修改必须用 SQL 条件更新并检查影响行数，不能“先读再写”。
 
 ### 4.2 逻辑表
@@ -114,9 +114,9 @@ infrastructure（SQLite、Vault、Paper、Oraxen、Nexo）实现接口
 | `schema_version` | 迁移版本 | 单行/主键版本；记录应用时间 |
 | `voucher_batches` | 批次条款与数量 | 见下 |
 | `voucher_rewards` | 单张奖励的奖励项，每批至少一行 | 主键 `(batch_id, line_no)`；ITEM 行有完整序列化物品，CURRENCY 行有正整数 `amount_minor`；二选一；批次生效后不可改 |
-| `voucher_transactions` | 操作日志头：ISSUE、REDEEM、EXPIRE、CLAIM 等 | `txn_id` 主键；类型、状态、批次、操作者、时间；REDEEM 的 `txn_id` 就是 `redemption_id` |
+| `voucher_transactions` | 操作日志头：ISSUE、REDEEM、EXPIRE、CLAIM 等 | `txn_id` 主键；类型、状态、批次、操作者、时间、`manual_retry_used ∈ {0,1}`；REDEEM 的 `txn_id` 就是 `redemption_id` |
 | `voucher_transaction_steps` | 每笔操作的写前步骤日志 | 主键 `(txn_id, step_no)`；步骤名、状态、证据/结果摘要、更新时间 |
-| `redemption_claims` | 每次兑换的一份奖励领取 | `redemption_id` 主键/唯一；`batch_id`、`redeemer_uuid`、状态、交付完成时间、`manual_redelivery_used ∈ {0,1}` |
+| `redemption_claims` | 每次兑换的一份奖励领取 | `redemption_id` 主键/唯一；`batch_id`、`redeemer_uuid`、状态（`OPEN`/`DELIVERED`/`CLOSED`）、交付完成时间 |
 | `expiry_refund_claims` | 到期后欠发行人的待领取返还 | `batch_id` 主键；发行人、应还数量快照、状态、创建/结清时间；不设过期时间 |
 | `escrow_items` | 物品托管余额 | 按 `(batch_id, line_no)` 记 `outstanding_units >= 0`；初始为发行总数，只在确认交付后减少 |
 | `escrow_currency` | 货币托管负债 | `batch_id` 主键，`outstanding_minor >= 0`；初始为每张货币总额 × 发行总数，只在确认交付后减少 |
@@ -260,7 +260,7 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 
 - `RECOVERY_REQUIRED` 的交易不是失败交易：它有些步骤已知完成，有些结果未知。管理员视图必须展示原操作类型、批次、相关玩家、每个步骤状态/时间/证据（Vault 返回摘要、物品项序号、是否生成掉落等）和可用动作。
 - **确认已交付/已生效**：管理员以高权限命令明确确认那个未知步骤已发生，填写原因；系统把该步骤的裁决记录写入审计，继续按原步骤序列收尾或结案。不能静默把未知当成功。
-- **授权补发/重试一次**：只允许针对那个未知步骤，沿用原 `txn_id`/claim。claim（或等价记录）上标记 `manual_redelivery_used=1`；重试本身还是先落 `STARTED`。成功则正常收尾；再次结果不明时保持 `RECOVERY_REQUIRED`，不能再次授权。每个恢复待裁决交易最多一次。
+- **授权补发/重试一次**：只允许针对那个未知步骤，沿用原 `txn_id`/claim。`voucher_transactions.manual_retry_used` 置为 1（每个交易最多一次）；重试本身还是先落 `STARTED`。成功则正常收尾；再次结果不明时保持 `RECOVERY_REQUIRED`，不能再次授权。
 - 管理员对非奖励类外部步骤（手续费、Vault 扣款/退款等）也按同样原则裁决：“确认已生效”或“授权重试一次”，不可跨步骤任意重跑。
 - 所有裁决写入 `audit_events`：管理员 UUID、时间、交易 ID、步骤、选择、原因、结果。任何代码路径都不能把 `RECOVERY_REQUIRED` 自动改回可重试。
 

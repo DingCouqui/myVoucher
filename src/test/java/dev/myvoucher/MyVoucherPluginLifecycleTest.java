@@ -1,6 +1,7 @@
 package dev.myvoucher;
 
 import dev.myvoucher.testsupport.FakeEconomy;
+import dev.myvoucher.database.MigrationManager;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.plugin.ServicePriority;
 import org.junit.jupiter.api.AfterEach;
@@ -45,6 +46,7 @@ class MyVoucherPluginLifecycleTest {
         assertTrue(plugin.isDatabaseReady());
         assertNotNull(plugin.database());
         assertTrue(Files.isRegularFile(plugin.database().databaseFile()));
+        assertEquals(1, MigrationManager.builtIn().currentVersion(plugin.database()));
     }
 
     @Test
