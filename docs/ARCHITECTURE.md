@@ -93,6 +93,8 @@ infrastructure（SQLite、Vault、Paper、Oraxen、Nexo）实现接口
 
 批次状态只有 `ACTIVE`、`EXPIRED`；全部兑换完的批次可以保持 `ACTIVE` 且未兑换数为 0，到期时再进入 `EXPIRED`。没有发行人或管理员触发的 `CANCELLED` 状态。
 
+T006 的 `dev.myvoucher.domain` 以不可变 record/不可变对象实现这些语义：`Money` 只接受非负整数 minor units 或十进制文本解析（`scale` 0–18），加减乘检查同 scale 与溢出；`RewardBundle` 非空且货币项使用同一 scale；`ItemReward` 对序列化字节做防御性拷贝；`VoucherBatch` 的 `redeemOne`/`expireIfDue` 只返回校验过的新快照，落库的额度变更仍由服务使用条件 SQL 更新完成，不能把快照方法当作持久化写路径。`EscrowObligation` 用密封接口区分物品单位义务与货币金额义务，允许为 0 表示已结清。
+
 ## 4. 持久化模型
 
 ### 4.1 约定

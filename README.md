@@ -4,7 +4,7 @@ myVoucher is a standalone Minecraft Paper plugin where players escrow assets bef
 
 ## Status
 
-The project is in T005: the plugin entry point, `plugin.yml`, default configuration, Vault Economy detection, economy adapter boundary, the initial i18n message service/catalogs, `/myvoucher` / `/myvoucher help`, the SQLite `DatabaseManager`, and the versioned initial schema migration system exist. The command surface and declared permission nodes are in place; voucher business logic, repositories, and money-moving operations are still deliberately absent.
+The project is in T006: the plugin entry point, `plugin.yml`, default configuration, Vault Economy detection, economy adapter boundary, the initial i18n message service/catalogs, `/myvoucher` / `/myvoucher help`, the SQLite `DatabaseManager`, the versioned initial schema migration system, and the immutable domain model types exist. The command surface and declared permission nodes are in place; repositories, voucher business services, and money-moving operations are still deliberately absent.
 
 At startup the plugin reads and validates `config.yml`, locates the Vault plugin and its registered `Economy` provider, and computes the effective currency scale. If the provider is not ready during plugin enable it rechecks once after all plugins finish enabling; if still unavailable the whole plugin disables itself. The JAR bundles myVoucher with SQLite JDBC and HikariCP — VaultAPI and the server-provided economy plugin are never bundled.
 
@@ -21,6 +21,8 @@ Real-server T003 acceptance also passed: the console ran `/myvoucher`, `/myvouch
 Real-server T004 acceptance passed: myVoucher enabled with the existing older `config.yml` (new `database.*` keys fell back to defaults), opened `plugins/myVoucher/data/myvoucher.db` asynchronously on `myVoucher-database`, kept `/myvoucher help` working, and shut the Hikari pool down cleanly on server stop. After stop the database file could be opened exclusively, confirming no lingering file handle.
 
 Real-server T005 acceptance passed with the same test flow: the startup log reported `schemaVersion=1, appliedMigrations=1` against the pre-T004 empty database file, the V001 tables were created, and the test server stopped cleanly.
+
+T006 is covered by domain unit tests (no server interaction): exact minor-unit money parsing and arithmetic, non-empty reward bundles, defensive item snapshot copies, batch quantity/mode/expiry invariants, claim lifecycles, and item/currency escrow obligations. `dev.myvoucher.domain` has no Bukkit or Vault dependency.
 
 ## Requirements
 

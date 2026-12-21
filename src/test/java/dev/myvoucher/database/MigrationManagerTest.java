@@ -1,6 +1,9 @@
 package dev.myvoucher.database;
 
+import dev.myvoucher.testsupport.TempDirectories;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -23,8 +26,13 @@ class MigrationManagerTest {
 
     private static final Logger LOGGER = Logger.getLogger("myvoucher-migration-test");
 
-    @TempDir
+    @TempDir(cleanup = CleanupMode.NEVER)
     Path tempDir;
+
+    @AfterEach
+    void cleanUpTempDirectory() {
+        TempDirectories.deleteRecursively(tempDir);
+    }
 
     @Test
     void builtInMigrationCreatesFullSchemaAndIsIdempotent() throws Exception {
