@@ -1,0 +1,8 @@
+command:
+  help:
+    header: "<gold><bold>myVoucher</bold></gold> <gray>command help</gray>"
+    entry: "<yellow>/{label} help</yellow> <gray>- Show available commands</gray>"
+    footer: "<gray>More commands will be enabled in later versions.</gray>"
+  unknown-subcommand: "<red>Unknown subcommand: </red><white>{input}</white>"
+  usage-hint: "<gray>Use <yellow>/{label} help</yellow> to see available commands.</gray>"
+  no-permission: "<red>You do not have permission to use this command.</red>"

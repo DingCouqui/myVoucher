@@ -1,0 +1,8 @@
+command:
+  help:
+    header: "<gold><bold>myVoucher</bold></gold> <gray>命令帮助</gray>"
+    entry: "<yellow>/{label} help</yellow> <gray>- 显示可用命令</gray>"
+    footer: "<gray>其他命令将在后续版本中逐步开放。</gray>"
+  unknown-subcommand: "<red>未知子命令：</red><white>{input}</white>"
+  usage-hint: "<gray>使用 <yellow>/{label} help</yellow> 查看可用命令。</gray>"
+  no-permission: "<red>你没有权限使用此命令。</red>"

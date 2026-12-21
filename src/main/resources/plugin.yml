@@ -1,0 +1,32 @@
+name: myVoucher
+version: '${version}'
+main: dev.myvoucher.MyVoucherPlugin
+api-version: '26.4'
+description: Escrowed, stackable vouchers for Paper servers.
+depend:
+  - Vault
+
+commands:
+  myvoucher:
+    description: myVoucher main command
+    usage: "/<command> [help]"
+
+permissions:
+  myvoucher.view:
+    description: Allows viewing voucher information and using the help command.
+    default: true
+  myvoucher.redeem:
+    description: Allows redeeming voucher items.
+    default: true
+  myvoucher.transfer:
+    description: Allows using the online voucher transfer convenience command.
+    default: true
+  myvoucher.claim:
+    description: Allows claiming pending expiry refunds owned by the sender.
+    default: true
+  myvoucher.issue:
+    description: Allows issuing voucher batches after escrow.
+    default: op
+  myvoucher.admin:
+    description: Allows administrator audit, fee/treasury management, backup, and recovery commands.
+    default: op

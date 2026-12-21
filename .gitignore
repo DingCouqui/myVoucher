@@ -1,0 +1,25 @@
+# Gradle and build output
+.gradle/
+build/
+out/
+.kotlin/
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+*.code-workspace
+.project
+.classpath
+.settings/
+
+# Local runtime data and the workspace-local test server
+/run/
+/TEST/
+*.log
+*.hprof
+hs_err_pid*
+
+# Operating-system files
+.DS_Store
+Thumbs.db
