@@ -18,3 +18,8 @@ treasury:
   type: NONE
   bank-account: ""
   player-uuid: ""
+
+database:
+  # Relative paths resolve against the plugin data folder (plugins/myVoucher).
+  file: "data/myvoucher.db"
+  busy-timeout-ms: 5000

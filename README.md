@@ -4,9 +4,11 @@ myVoucher is a standalone Minecraft Paper plugin where players escrow assets bef
 
 ## Status
 
-The project is in T003: the plugin entry point, `plugin.yml`, default configuration, Vault Economy detection, economy adapter boundary, the initial i18n message service/catalogs, and the `/myvoucher` / `/myvoucher help` command skeleton exist. The command surface and declared permission nodes are in place; voucher business logic, database schema, and money-moving operations are still deliberately absent.
+The project is in T004: the plugin entry point, `plugin.yml`, default configuration, Vault Economy detection, economy adapter boundary, the initial i18n message service/catalogs, `/myvoucher` / `/myvoucher help`, and the SQLite `DatabaseManager` exist. The command surface and declared permission nodes are in place; voucher business logic, schema migrations, and money-moving operations are still deliberately absent.
 
-At startup the plugin reads and validates `config.yml`, locates the Vault plugin and its registered `Economy` provider, and computes the effective currency scale. If the provider is not ready during plugin enable it rechecks once after all plugins finish enabling; if still unavailable the whole plugin disables itself. The JAR contains only myVoucher classes/resources — VaultAPI and the server-provided economy plugin are never bundled.
+At startup the plugin reads and validates `config.yml`, locates the Vault plugin and its registered `Economy` provider, and computes the effective currency scale. If the provider is not ready during plugin enable it rechecks once after all plugins finish enabling; if still unavailable the whole plugin disables itself. The JAR bundles myVoucher with SQLite JDBC and HikariCP — VaultAPI and the server-provided economy plugin are never bundled.
+
+After the economy boundary is ready, `DatabaseManager` opens the configured SQLite file asynchronously on a dedicated `myVoucher-database` thread using HikariCP (WAL, foreign keys, `synchronous=FULL`, busy timeout). It currently opens an empty database with no business tables; migrations arrive in T005. On disable, the plugin waits for the pool to shut down.
 
 Real-server T002 acceptance passed on the local Paper 26.4.1 (build 73) test server:
 
@@ -15,6 +17,8 @@ Real-server T002 acceptance passed on the local Paper 26.4.1 (build 73) test ser
 - Note: EssentialsX 2.22.0 logs `You are running an unsupported server version!` once on Paper 26.4.1 while still hooking Vault Economy and completing startup. This is an EssentialsX compatibility warning to keep in view when real economy operations are tested in later stages.
 
 Real-server T003 acceptance also passed: the console ran `/myvoucher`, `/myvoucher help`, an unknown subcommand, and a MiniMessage-tag-shaped unknown input. Help and error output was in the configured default `zh_CN`; input text was rendered literally instead of being interpreted as formatting. MockBukkit tests cover `zh_CN`, `en_US`, fallback locales, permissions, tab completion, catalog validation, placeholder escaping, and metadata declarations.
+
+Real-server T004 acceptance passed: myVoucher enabled with the existing older `config.yml` (new `database.*` keys fell back to defaults), opened `plugins/myVoucher/data/myvoucher.db` asynchronously on `myVoucher-database`, kept `/myvoucher help` working, and shut the Hikari pool down cleanly on server stop. After stop the database file could be opened exclusively, confirming no lingering file handle.
 
 ## Requirements
 
@@ -30,7 +34,7 @@ Real-server T003 acceptance also passed: the console ran `/myvoucher`, `/myvouch
 
 On Unix-like systems use `./gradlew clean test` and `./gradlew build`.
 
-The built artifact is written to `build/libs/myVoucher-0.1.0-SNAPSHOT.jar`. It carries `plugin.yml` and `config.yml` and is loadable once placed beside a running Vault plugin with an enabled economy provider. Voucher behavior is still intentionally absent until later tasks.
+The built artifact is written to `build/libs/myVoucher-0.1.0-SNAPSHOT.jar`. Shadow packages SQLite JDBC and HikariCP (plus native SQLite binaries) into the JAR; Paper API, VaultAPI and economy providers stay server/environment dependencies. Voucher behavior is still intentionally absent until later tasks.
 
 ## Installation
 
@@ -60,6 +64,7 @@ The built artifact is written to `build/libs/myVoucher-0.1.0-SNAPSHOT.jar`. It c
 - Main code compiles against Paper API `26.4.1.build.81-alpha`. MockBukkit's newest published artifact (`4.134.1`) validates that its test runtime is Paper API `26.3.build.272-stable`, so the MockBukkit test classpaths are temporarily pinned to that exact matching API. Current tests use MockBukkit and fake Vault/Economy services for lifecycle, detection, commands and i18n; bootstrap/command behavior was also verified on a real Paper 26.4.1 + Vault + EssentialsX server. Later business behavior still requires real-server integration tests; remove this split once MockBukkit publishes a 26.4 line.
 - The build was verified with Microsoft Build of OpenJDK 25.0.5.1 and Gradle 9.6.1.
 - VaultAPI, Vault, EssentialsX and any other economy provider are runtime server dependencies and are not bundled; main code imports only the Vault public economy API.
+- SQLite JDBC and HikariCP are bundled runtime dependencies. SLF4J is supplied by the Paper server and excluded from the plugin JAR.
 - The initial i18n message service and bundled `zh_CN` / `en_US` catalogs are implemented for commands. Voucher item name/Lore localization will be added together with the item features.
 
 ## Local test server

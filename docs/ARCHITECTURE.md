@@ -101,6 +101,7 @@ infrastructure（SQLite、Vault、Paper、Oraxen、Nexo）实现接口
 - 时间统一存 UTC epoch 毫秒；到期判断只用服务器同一个时钟源。
 - 金额一律 `INTEGER` minor units，不使用 `REAL`/`FLOAT`。每个批次在发行时快照货币精度 `currency_scale`，旧批次不会因服务器精度配置改变而漂移。
 - SQLite 建连时启用 `WAL`、`foreign_keys=ON`、合理的 `busy_timeout`；金融记账建议 `synchronous=FULL`。所有写事务通过受控执行器串行提交，事务内不等待主线程或 Vault 返回。
+- `DatabaseManager` 使用 HikariCP 单连接池（SQLite 单写者）；配置项 `database.file` 默认 `data/myvoucher.db`（相对插件数据目录）、`database.busy-timeout-ms` 默认 5000。插件只能在专用数据库线程上调用阻塞 JDBC，启动时异步打开并在停服时等待连接池完全关闭。
 - 显式迁移：`schema_version` 记录顺序版本；迁移在事务内执行，失败不半途升级。不得每次启动重建业务表。升级前应能备份。
 - 所有关键实体都有主键或唯一约束。对额度的修改必须用 SQL 条件更新并检查影响行数，不能“先读再写”。
 

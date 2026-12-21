@@ -1,5 +1,6 @@
 plugins {
     java
+    id("com.gradleup.shadow") version "9.6.1"
 }
 
 group = "dev.myvoucher"
@@ -22,7 +23,10 @@ dependencies {
     }
 
     implementation("org.xerial:sqlite-jdbc:3.55.0.0")
-    implementation("com.zaxxer:HikariCP:7.1.0")
+    implementation("com.zaxxer:HikariCP:7.1.0") {
+        // Paper provides SLF4J at runtime; keep it out of the plugin artifact.
+        exclude(group = "org.slf4j", module = "slf4j-api")
+    }
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -64,4 +68,14 @@ tasks.processResources {
     filesMatching("plugin.yml") {
         expand("version" to pluginVersion)
     }
+}
+
+// The plugin is deployed as one JAR. VaultAPI and Paper API stay compileOnly and are never bundled.
+tasks.jar {
+    enabled = false
+}
+
+tasks.shadowJar {
+    archiveClassifier.set("")
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
 }

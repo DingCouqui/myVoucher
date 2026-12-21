@@ -30,11 +30,35 @@ class PluginConfigurationTest {
         assertEquals("", configuration.treasuryBankAccount());
         assertNull(configuration.treasuryPlayerUuid());
         assertNull(configuration.fractionalDigitsOverride());
+        assertEquals("data/myvoucher.db", configuration.databaseFile());
+        assertEquals(5000, configuration.databaseBusyTimeoutMs());
 
         assertEquals(2, configuration.resolveCurrencyScale(2));
         assertEquals(0, configuration.resolveCurrencyScale(0));
         assertEquals(2, configuration.resolveCurrencyScale(-1));
         configuration.requireFeeFitsScale(2);
+    }
+
+    @Test
+    void validatesDatabaseSettings() throws Exception {
+        YamlConfiguration custom = loadBundledDefaults();
+        custom.set("database.file", "custom/vouchers.sqlite");
+        custom.set("database.busy-timeout-ms", 12000);
+        PluginConfiguration configuration = PluginConfiguration.from(custom);
+        assertEquals("custom/vouchers.sqlite", configuration.databaseFile());
+        assertEquals(12000, configuration.databaseBusyTimeoutMs());
+
+        YamlConfiguration blankFile = loadBundledDefaults();
+        blankFile.set("database.file", "   ");
+        assertThrows(ConfigurationException.class, () -> PluginConfiguration.from(blankFile));
+
+        YamlConfiguration negativeTimeout = loadBundledDefaults();
+        negativeTimeout.set("database.busy-timeout-ms", -1);
+        assertThrows(ConfigurationException.class, () -> PluginConfiguration.from(negativeTimeout));
+
+        YamlConfiguration excessiveTimeout = loadBundledDefaults();
+        excessiveTimeout.set("database.busy-timeout-ms", 600001);
+        assertThrows(ConfigurationException.class, () -> PluginConfiguration.from(excessiveTimeout));
     }
 
     @Test

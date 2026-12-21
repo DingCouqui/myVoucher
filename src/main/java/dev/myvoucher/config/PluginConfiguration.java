@@ -15,6 +15,8 @@ public final class PluginConfiguration {
 
     public static final int CURRENT_CONFIG_VERSION = 1;
     public static final int MAX_FRACTIONAL_DIGITS_OVERRIDE = 18;
+    public static final String DEFAULT_DATABASE_FILE = "data/myvoucher.db";
+    public static final int DEFAULT_DATABASE_BUSY_TIMEOUT_MS = 5000;
 
     private final int configVersion;
     private final String defaultLocale;
@@ -25,6 +27,8 @@ public final class PluginConfiguration {
     private final String treasuryBankAccount;
     private final UUID treasuryPlayerUuid;
     private final Integer fractionalDigitsOverride;
+    private final String databaseFile;
+    private final int databaseBusyTimeoutMs;
 
     private PluginConfiguration(
             int configVersion,
@@ -35,7 +39,9 @@ public final class PluginConfiguration {
             TreasuryType treasuryType,
             String treasuryBankAccount,
             UUID treasuryPlayerUuid,
-            Integer fractionalDigitsOverride
+            Integer fractionalDigitsOverride,
+            String databaseFile,
+            int databaseBusyTimeoutMs
     ) {
         this.configVersion = configVersion;
         this.defaultLocale = defaultLocale;
@@ -46,6 +52,8 @@ public final class PluginConfiguration {
         this.treasuryBankAccount = treasuryBankAccount;
         this.treasuryPlayerUuid = treasuryPlayerUuid;
         this.fractionalDigitsOverride = fractionalDigitsOverride;
+        this.databaseFile = databaseFile;
+        this.databaseBusyTimeoutMs = databaseBusyTimeoutMs;
     }
 
     public static PluginConfiguration from(FileConfiguration config) throws ConfigurationException {
@@ -110,6 +118,18 @@ public final class PluginConfiguration {
             }
         }
 
+        String databaseFile = config.getString("database.file", DEFAULT_DATABASE_FILE);
+        if (databaseFile == null || databaseFile.isBlank()) {
+            throw new ConfigurationException("database.file must not be blank");
+        }
+        databaseFile = databaseFile.trim();
+        int databaseBusyTimeoutMs = config.getInt(
+                "database.busy-timeout-ms", DEFAULT_DATABASE_BUSY_TIMEOUT_MS);
+        if (databaseBusyTimeoutMs < 0 || databaseBusyTimeoutMs > 600_000) {
+            throw new ConfigurationException(
+                    "database.busy-timeout-ms must be between 0 and 600000");
+        }
+
         return new PluginConfiguration(
                 configVersion,
                 defaultLocale,
@@ -119,7 +139,9 @@ public final class PluginConfiguration {
                 treasuryType,
                 bankAccount,
                 treasuryPlayerUuid,
-                fractionalDigitsOverride
+                fractionalDigitsOverride,
+                databaseFile,
+                databaseBusyTimeoutMs
         );
     }
 
@@ -183,5 +205,13 @@ public final class PluginConfiguration {
 
     public Integer fractionalDigitsOverride() {
         return fractionalDigitsOverride;
+    }
+
+    public String databaseFile() {
+        return databaseFile;
+    }
+
+    public int databaseBusyTimeoutMs() {
+        return databaseBusyTimeoutMs;
     }
 }

@@ -1,6 +1,6 @@
 # 数据库实施说明（DATABASE）
 
-> 逻辑模型、字段约束、条件更新与托管归因的权威设计在 [ARCHITECTURE.md 第 4–5 节](./ARCHITECTURE.md#4-持久化模型)。本文是给 T004–T007 的实施清单，避免把设计规则复制成两份而产生漂移。当前仓库尚未实现数据库代码。
+> 逻辑模型、字段约束、条件更新与托管归因的权威设计在 [ARCHITECTURE.md 第 4–5 节](./ARCHITECTURE.md#4-持久化模型)。本文是给 T004–T007 的实施清单，避免把设计规则复制成两份而产生漂移。T004 已实现 `DatabaseManager` 与插件启停接入；尚未实现表结构、迁移和 Repository。
 
 ## 1. 基线
 
@@ -9,6 +9,7 @@
 - 启用 `WAL`、`foreign_keys=ON`、合理 `busy_timeout`；金融记账建议 `synchronous=FULL`。写事务通过受控执行器串行提交，短事务内不做外部调用。
 - 所有 UUID 使用统一文本格式；所有时间统一为 UTC epoch 毫秒；所有金额为整数 minor units，不使用 `REAL`/`FLOAT`/`double`。
 - 所有相关数据库更改使用事务。额度变更必须用 SQL 条件更新并检查影响行数，不能先读后写。
+- 当前实现（T004）：`database.file` 默认 `data/myvoucher.db`（相对 `plugins/myVoucher`），`database.busy-timeout-ms` 默认 `5000`；使用 HikariCP 单连接池、`WAL`、外键开启、`synchronous=FULL`。`DatabaseManager` 提供 `withConnection`、`inTransaction` 与幂等 `open/close`，不自行建表；插件在专用 `myVoucher-database` 线程异步打开，停服时等待关闭完成后释放。
 
 ## 2. 表清单与归属
 
@@ -32,7 +33,7 @@
 
 | 任务 | 内容 | 完成判据 |
 | --- | --- | --- |
-| T004 SQLite 管理器 | 数据库目录/文件管理、连接池、事务 API、关闭钩子 | 启动可打开数据库，停服后无遗留连接 |
+| T004 SQLite 管理器（已完成） | 数据库目录/文件管理、连接池、事务 API、关闭钩子 | 启动可打开数据库，停服后无遗留连接 |
 | T005 迁移 | 按 `schema_version` 顺序执行 SQL 迁移，每个迁移在事务中 | 升级旧版不丢数据、失败可回滚、重复启动幂等 |
 | T006 领域模型 | `VoucherBatch`、`RewardBundle`/`RewardItem`、`Money`、`BatchStatus` 等 | 不变量单元测试通过 |
 | T007 Repository | 批次、奖励、交易步骤、claim、escrow、treasury、审计、设置的 CRUD 与查询 | 唯一约束、检查约束、条件扣减、事务回滚测试通过 |

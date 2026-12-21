@@ -9,6 +9,9 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.plugin.PluginMock;
 
+import java.nio.file.Files;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -25,7 +28,7 @@ class MyVoucherPluginLifecycleTest {
     }
 
     @Test
-    void enablesAndInitializesEconomyWhenVaultProviderIsAvailable() {
+    void enablesAndInitializesEconomyWhenVaultProviderIsAvailable() throws Exception {
         ServerMock server = MockBukkit.mock();
         PluginMock vault = enableVault(server);
         registerEconomy(server, vault, FakeEconomy.create("Essentials Economy", true, 2));
@@ -37,10 +40,15 @@ class MyVoucherPluginLifecycleTest {
         assertNotNull(plugin.economy());
         assertEquals("Essentials Economy", plugin.economy().providerName());
         assertEquals(2, plugin.effectiveCurrencyScale());
+
+        plugin.databaseStartup().get(15, TimeUnit.SECONDS);
+        assertTrue(plugin.isDatabaseReady());
+        assertNotNull(plugin.database());
+        assertTrue(Files.isRegularFile(plugin.database().databaseFile()));
     }
 
     @Test
-    void waitsForStartupToFinishThenInitializesALateProvider() {
+    void waitsForStartupToFinishThenInitializesALateProvider() throws Exception {
         ServerMock server = MockBukkit.mock();
         PluginMock vault = enableVault(server);
 
@@ -56,6 +64,9 @@ class MyVoucherPluginLifecycleTest {
         assertNotNull(plugin.economy());
         assertEquals("LateEconomy", plugin.economy().providerName());
         assertEquals(3, plugin.effectiveCurrencyScale());
+
+        plugin.databaseStartup().get(15, TimeUnit.SECONDS);
+        assertTrue(plugin.isDatabaseReady());
     }
 
     @Test
@@ -71,6 +82,26 @@ class MyVoucherPluginLifecycleTest {
         assertFalse(plugin.isEnabled());
         assertNull(plugin.economy());
         assertEquals(-1, plugin.effectiveCurrencyScale());
+        assertNull(plugin.database());
+        assertFalse(plugin.isDatabaseReady());
+    }
+
+    @Test
+    void closesDatabaseOnDisable() throws Exception {
+        ServerMock server = MockBukkit.mock();
+        PluginMock vault = enableVault(server);
+        registerEconomy(server, vault, FakeEconomy.create("Essentials Economy", true, 2));
+        MyVoucherPlugin plugin = MockBukkit.load(MyVoucherPlugin.class);
+        plugin.databaseStartup().get(15, TimeUnit.SECONDS);
+        var database = plugin.database();
+        assertNotNull(database);
+        assertTrue(database.isOpen());
+
+        server.getPluginManager().disablePlugin(plugin);
+
+        assertFalse(database.isOpen());
+        assertNull(plugin.database());
+        assertFalse(plugin.isDatabaseReady());
     }
 
     private static PluginMock enableVault(ServerMock server) {

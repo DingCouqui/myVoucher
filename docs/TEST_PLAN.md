@@ -40,9 +40,10 @@ T001 时的工具链现实：测试用 JUnit Jupiter 6.1.3；MockBukkit `mockbuk
 | T002 真实服务器 | Vault + EssentialsX 启用成功并识别 `EssentialsX Economy`；移出 EssentialsX 后自动禁用 myVoucher | 通过 |
 | T003 命令与权限 | `/myvoucher`、`help`、未知子命令、权限拒绝、Tab 补全、plugin.yml 权限默认值 | 单元测试与真实服务器通过 |
 | T003 多语言 | `zh_CN`、`en_US`、不支持语言回退、缺键回退、目录键/占位符一致性、参数不解析为 MiniMessage | 通过 |
-| 依赖打包 | 检查 JAR 不含 VaultAPI、EssentialsX、SQLite、HikariCP、Paper API 类 | 通过（随构建重新检查） |
+| T004 数据库管理器 | WAL、foreign_keys、busy_timeout、synchronous；提交/回滚；重复关闭与关闭后拒绝；插件异步打开并在停服后释放句柄 | 单元测试与真实服务器通过 |
+| 依赖打包 | 检查 JAR 含 SQLite JDBC/HikariCP；不含 VaultAPI、EssentialsX、Paper API 类 | 通过（随构建重新检查） |
 
-当前自动化测试数量随 T003 为 30 个；后续任务必须更新实际数量和结果，不能沿用旧数字。
+当前自动化测试数量随 T004 为 35 个；后续任务必须更新实际数量和结果，不能沿用旧数字。
 
 ## 4. 数据库与领域模型测试
 
