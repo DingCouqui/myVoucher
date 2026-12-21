@@ -44,6 +44,7 @@ class MyVoucherPluginLifecycleTest {
 
         plugin.databaseStartup().get(15, TimeUnit.SECONDS);
         assertTrue(plugin.isDatabaseReady());
+        assertNotNull(plugin.repositories());
         assertNotNull(plugin.database());
         assertTrue(Files.isRegularFile(plugin.database().databaseFile()));
         assertEquals(1, MigrationManager.builtIn().currentVersion(plugin.database()));
@@ -69,6 +70,7 @@ class MyVoucherPluginLifecycleTest {
 
         plugin.databaseStartup().get(15, TimeUnit.SECONDS);
         assertTrue(plugin.isDatabaseReady());
+        assertNotNull(plugin.repositories());
     }
 
     @Test
@@ -86,6 +88,7 @@ class MyVoucherPluginLifecycleTest {
         assertEquals(-1, plugin.effectiveCurrencyScale());
         assertNull(plugin.database());
         assertFalse(plugin.isDatabaseReady());
+        assertNull(plugin.repositories());
     }
 
     @Test
@@ -98,12 +101,14 @@ class MyVoucherPluginLifecycleTest {
         var database = plugin.database();
         assertNotNull(database);
         assertTrue(database.isOpen());
+        assertNotNull(plugin.repositories());
 
         server.getPluginManager().disablePlugin(plugin);
 
         assertFalse(database.isOpen());
         assertNull(plugin.database());
         assertFalse(plugin.isDatabaseReady());
+        assertNull(plugin.repositories());
     }
 
     private static PluginMock enableVault(ServerMock server) {

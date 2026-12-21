@@ -106,6 +106,7 @@ T006 的 `dev.myvoucher.domain` 以不可变 record/不可变对象实现这些�
 - `DatabaseManager` 使用 HikariCP 单连接池（SQLite 单写者）；配置项 `database.file` 默认 `data/myvoucher.db`（相对插件数据目录）、`database.busy-timeout-ms` 默认 5000。插件只能在专用数据库线程上调用阻塞 JDBC，启动时异步打开并在停服时等待连接池完全关闭。
 - 显式迁移：`schema_version` 记录顺序版本；迁移在事务内执行，失败不半途升级。不得每次启动重建业务表。升级前应能备份。当前内置迁移为 `db/migration/V001__initial_schema.sql`，由 `MigrationManager` 在数据库打开后、对插件数据目录的数据库文件执行。
 - 所有关键实体都有主键或唯一约束。对额度的修改必须用 SQL 条件更新并检查影响行数，不能“先读再写”。
+- T007 的持久化边界：`repository` 包只声明接口与 `Repositories` 聚合，`database` 包的 `Sqlite*Repository` 持有 SQL；`MyVoucherPlugin.repositories()` 仅在迁移完成后非空。Service 负责跨步骤编排，Repository 提供单表持久化与必要的原子原语（激活批次、条件扣额度并建 claim、条件释放托管）；不得向 Service 暴露任意删除批次、改写奖励条款或篡改审计/转让日志的方法。
 
 ### 4.2 逻辑表
 
@@ -229,7 +230,7 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 1. **请求校验与快照**：主线程收到一次持券使用，确认来自期望的手、不是重复事件；记录 `redemption_id`（全流程唯一幂等键）、批次、兑换者 UUID 等，持久化 `CREATED` 交易。每个玩家同时只处理一笔交互，监听器必须保证一次物理交互不产生两个独立兑换请求。
 2. **RESERVE_QUOTA**：SQLite 事务内执行 4.2 的条件更新并插入 `redemption_claims(OPEN)`；影响行数不是 1 就拒绝（不产生任何外部副作用）。业务里程碑为 `RESERVED`。
 3. **CONSUME_VOUCHER**：先把该步骤标 `STARTED`；主线程核对手中兑换券仍在，消耗恰好一张（从对应堆叠减一或清空该手物品），标 `DONE`；里程碑 `VOUCHER_CONSUMED`。若在尝试消耗之前就确认失败（如券已不在），可在纯 SQLite 事务里退回预留名额并关闭 claim，交易 `FAILED`；一旦消耗步骤已 `STARTED`，结果不明就冻结。
-4. **REWARD_PENDING 与逐项交付**：在首个交付动作之前把交易置为 `REWARD_PENDING`。奖励包的每个奖励项各是一个步骤：
+4. **REWARD_PENDING 与逐项交付**：在首个交付动作之前推进到 `REWARD_PENDING` 业务里程碑（由步骤日志投影，不写入 `voucher_transactions.state` 的另一套枚举）。奖励包的每个奖励项各是一个步骤：
    - `DELIVER_ITEM:<line_no>`：主线程把该物品堆放入兑换玩家背包，放不下的在玩家位置生成普通掉落，掉落实体生成即确认这一项已交付。
    - `DEPOSIT_CURRENCY:<line_no>`：Vault 存入该金额，只有 Vault 明确确认入账才算这一项已交付。
    每一步都先落 `STARTED`。成功项永久记 `DONE`，不会因后面的项失败而重发或回退；结果不明项冻结整笔为 `RECOVERY_REQUIRED`。

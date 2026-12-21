@@ -6,9 +6,11 @@ import dev.myvoucher.config.PluginConfiguration;
 import dev.myvoucher.config.TreasuryType;
 import dev.myvoucher.database.DatabaseManager;
 import dev.myvoucher.database.MigrationManager;
+import dev.myvoucher.database.SqliteRepositories;
 import dev.myvoucher.economy.EconomyService;
 import dev.myvoucher.economy.VaultEconomyLocator;
 import dev.myvoucher.i18n.MessageService;
+import dev.myvoucher.repository.Repositories;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -41,6 +43,7 @@ public class MyVoucherPlugin extends JavaPlugin {
     private volatile DatabaseManager database;
     private ExecutorService databaseExecutor;
     private volatile CompletableFuture<Void> databaseStartup = CompletableFuture.completedFuture(null);
+    private volatile Repositories repositories;
 
     @Override
     public void onEnable() {
@@ -155,6 +158,7 @@ public class MyVoucherPlugin extends JavaPlugin {
                 MigrationManager migrator = MigrationManager.builtIn();
                 int applied = migrator.migrate(manager);
                 int schemaVersion = migrator.currentVersion(manager);
+                repositories = SqliteRepositories.create(manager);
                 getLogger().info("SQLite database ready: " + databasePath
                         + " (schemaVersion=" + schemaVersion + ", appliedMigrations=" + applied + ")");
             } catch (Exception e) {
@@ -182,6 +186,7 @@ public class MyVoucherPlugin extends JavaPlugin {
         DatabaseManager manager = database;
         databaseExecutor = null;
         database = null;
+        repositories = null;
         if (executor == null) {
             if (manager != null) {
                 manager.close();
@@ -259,7 +264,11 @@ public class MyVoucherPlugin extends JavaPlugin {
 
     public boolean isDatabaseReady() {
         DatabaseManager current = database;
-        return current != null && current.isOpen();
+        return current != null && current.isOpen() && repositories != null;
+    }
+
+    public Repositories repositories() {
+        return repositories;
     }
 
     CompletableFuture<Void> databaseStartup() {
