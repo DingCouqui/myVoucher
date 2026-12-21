@@ -1,0 +1,49 @@
+# 数据库实施说明（DATABASE）
+
+> 逻辑模型、字段约束、条件更新与托管归因的权威设计在 [ARCHITECTURE.md 第 4–5 节](./ARCHITECTURE.md#4-持久化模型)。本文是给 T004–T007 的实施清单，避免把设计规则复制成两份而产生漂移。当前仓库尚未实现数据库代码。
+
+## 1. 基线
+
+- 第一版只用 SQLite；**MySQL/MariaDB 不包含在 v1**，仅作为后续可能的数据库替换方向保留。Repository 接口应隔离 SQL 细节，但不得在 v1 提前实现第二套数据库。
+- JDBC + 连接池（建议 HikariCP）；连接、事务与关闭由 `DatabaseManager` 管理；阻塞 JDBC 不在服务器主线程执行。
+- 启用 `WAL`、`foreign_keys=ON`、合理 `busy_timeout`；金融记账建议 `synchronous=FULL`。写事务通过受控执行器串行提交，短事务内不做外部调用。
+- 所有 UUID 使用统一文本格式；所有时间统一为 UTC epoch 毫秒；所有金额为整数 minor units，不使用 `REAL`/`FLOAT`/`double`。
+- 所有相关数据库更改使用事务。额度变更必须用 SQL 条件更新并检查影响行数，不能先读后写。
+
+## 2. 表清单与归属
+
+最终逻辑表与关键约束以 ARCHITECTURE 第 4.2 节为唯一来源，至少包含：
+
+- `schema_version`：迁移版本。
+- `voucher_batches`、`voucher_rewards`：批次条款与奖励包定义。
+- `voucher_transactions`、`voucher_transaction_steps`：写前操作日志与步骤证据。
+- `redemption_claims`、`expiry_refund_claims`：兑换奖励领取与到期待领取返还。
+- `escrow_items`、`escrow_currency`：物品托管与货币托管负债。
+- `treasury_transactions`：真实 Vault 财库的手续费收款证据（与托管分账）。
+- `audit_events`：管理员收费设置、人工裁决、备份等不可变审计记录。
+- `voucher_transfer_logs`：FREE 转让的尽力而为日志（`log_id`、发生时间、批次、发送者/接收者 UUID、正整数数量）；它不属于额度或所有权权威账本。
+- `plugin_settings`：管理员命令修改并需要跨重启保留的运行时设置。
+
+原草案中的 `CANCELLED` 状态与“取消交易”不进入最终表模型：批次只有 `ACTIVE`、`EXPIRED`，交易类型为 `ISSUE`、`REDEEM`、`EXPIRE`、`CLAIM` 等最终流程。`TRANSFER` 是物品交付便捷命令，不是额度交易，也不写入 `voucher_transactions` 状态机；其尽力而为日志存放在独立的 `voucher_transfer_logs`，写入失败或缺行不能用于判定额度、托管或兑换权。
+
+发行在 `ACTIVATE_BATCH` 之前不向 `voucher_batches`、`voucher_rewards`、`escrow_items`、`escrow_currency` 写权威行；已扣物品/货币只保存在 `ISSUE` 的不可变快照与 `voucher_transaction_steps` 的写前证据中。`ACTIVATE_BATCH` 的单个 SQLite 事务同时插入 ACTIVE 批次、奖励定义与全额托管初始余额；发行失败补偿据此只需退回实物/货币并把发行交易标为失败，不会留下未生效的托管行。批次生效后的发券按每块不超过最大堆叠的确定性块记录为独立 `DELIVER_VOUCHERS:<chunk_no>` 步骤，全部块 `DONE` 才算完成。
+
+## 3. 实施拆分
+
+| 任务 | 内容 | 完成判据 |
+| --- | --- | --- |
+| T004 SQLite 管理器 | 数据库目录/文件管理、连接池、事务 API、关闭钩子 | 启动可打开数据库，停服后无遗留连接 |
+| T005 迁移 | 按 `schema_version` 顺序执行 SQL 迁移，每个迁移在事务中 | 升级旧版不丢数据、失败可回滚、重复启动幂等 |
+| T006 领域模型 | `VoucherBatch`、`RewardBundle`/`RewardItem`、`Money`、`BatchStatus` 等 | 不变量单元测试通过 |
+| T007 Repository | 批次、奖励、交易步骤、claim、escrow、treasury、审计、设置的 CRUD 与查询 | 唯一约束、检查约束、条件扣减、事务回滚测试通过 |
+
+## 4. 迁移与备份规则
+
+- 每次 schema 变化增加一个新迁移版本；不得修改已发布迁移的历史含义，不得每次启动重建业务表。
+- 迁移前创建一致性备份；迁移失败不把版本号推进到失败后的版本。
+- 备份必须包含 SQLite 一致快照（WAL 安全），完成后做 `PRAGMA integrity_check`；恢复流程停服、校验 schema 版本后启动并扫描未完成交易。
+- 备份、恢复与迁移的详细操作纪律见 [RECOVERY.md](./RECOVERY.md)，验收用例见 [TEST_PLAN.md](./TEST_PLAN.md) 第 4、10 节。
+
+## 5. 待阶段 1 定稿的实现细节
+
+具体 SQL 类型、索引、连接池大小、busy timeout 数值、迁移文件命名、精确的文件路径与备份保留策略可在 T004/T005 实现前细化；细化不得改变 ARCHITECTURE 规定的唯一/检查约束、写前步骤日志、托管归因或金融精度规则。

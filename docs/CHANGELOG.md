@@ -1,0 +1,19 @@
+# 更新日志
+
+本项目的重要变化记录在此。格式参考 Keep a Changelog；项目当前尚未发布正式版本。
+
+## [Unreleased]
+
+### Added
+
+- T001：Gradle Kotlin DSL 项目骨架、Java 25 Toolchain、Gradle 9.6.1 Wrapper、Paper API 26.4.1 编译基线、SQLite JDBC/HikariCP 与测试依赖。
+- T002：插件入口、`plugin.yml`、默认配置、Vault 经济依赖检测、经济接口边界与启动/关闭生命周期。
+- T003：`/myvoucher` 与 `/myvoucher help` 命令、权限节点声明、Tab 补全、`zh_CN`/`en_US` 消息目录与本地化服务。
+- 文档体系：PRD、架构、术语表、ADR、测试计划、安全、恢复、数据库实施说明、任务与版本路线图。
+- 仓库治理：Git 初始化、`.gitignore`、`.gitattributes` 与 GPL-3.0-only 许可证。
+
+### Known Limitations
+
+- 尚未实现数据库、兑换券业务、托管、Vault 扣款/入账、命令业务与恢复流程。
+- `mockbukkit-v26.3` 与 Paper API 26.4.1 的临时测试版本差异；真实 Paper 集成测试仍以 26.4.1 为准。
+- EssentialsX 2.22.0 在 Paper 26.4.1 上会记录一次不受支持的服务端版本提示，需在后续经济业务验收中持续验证。

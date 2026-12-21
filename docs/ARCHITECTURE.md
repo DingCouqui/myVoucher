@@ -16,8 +16,11 @@
 | 兑换券标识 | Bukkit `PersistentDataContainer`（PDC）中的批次标识；只能用于识别，不能作为余额依据 |
 | 自定义物品 | Oraxen、Nexo 为可选适配器；只用 `softdepend` 和各自公开 API，绝不成为硬依赖 |
 | 测试 | JUnit Jupiter 6.1.3；MockBukkit 做命令/监听/流程测试；关键流程另做真实 Paper 26.4.1 服务器集成测试 |
+| 版本控制 | Git；建议按阶段使用分支、验收后合并（见 [TASKS.md](./TASKS.md)） |
 
 部署边界是**单个 Paper 服务器 + 本地 SQLite**。SQLite 本地文件不能充当多台子服务器共享的账本；跨服务器同步不在 v1 内。所有运行时状态必须能经受重启，不依赖只在内存里的队列作为唯一凭据。
+
+插件入口沿用传统 `plugin.yml` 与 Bukkit 插件加载机制，不引入仍处于实验阶段的 Paper 新插件格式。
 
 ### 1.2 不可妥协的原则
 
@@ -72,6 +75,7 @@ infrastructure（SQLite、Vault、Paper、Oraxen、Nexo）实现接口
 
 - 领域层不引用 Bukkit/Paper、Vault、JDBC 类型。
 - Service 不直接拼 SQL；Repository 不修改背包，也不调用 Vault。
+- `EscrowService`（放在 `escrow` 包）统一承担托管物品/货币占位的建立、确认交付后的释放、发行失败退回与到期返还的冲正记账；Issue、Redeem、Claim 服务通过它而不是直接改 `escrow_*` 行。
 - Bukkit/Paper API 集中在监听器、物品适配、调度边界和小型平台适配类里。
 - 不把业务逻辑堆进 `MyVoucherPlugin`。
 - 不引入不必要的依赖；Oraxen/Nexo 不能变成必需依赖。
@@ -117,7 +121,10 @@ infrastructure（SQLite、Vault、Paper、Oraxen、Nexo）实现接口
 | `escrow_currency` | 货币托管负债 | `batch_id` 主键，`outstanding_minor >= 0`；初始为每张货币总额 × 发行总数，只在确认交付后减少 |
 | `treasury_transactions` | 手续费收款证据 | 与发行交易关联；记录发行人、金额 minor、财库类型/引用、Vault 请求与响应摘要、状态；只有确认到账才为 CONFIRMED |
 | `audit_events` | 不可变审计记录 | 自增主键；时间、操作者 UUID、动作、目标交易/批次、原因、结果摘要；管理员裁决、收费设置、备份等必须写入 |
+| `voucher_transfer_logs` | FREE 转让的尽力而为日志（非权威账本） | `log_id` 主键、`occurred_at`、`batch_id`、发送者 UUID、接收者 UUID、正整数 `quantity`。不参与额度、托管或所有权判定；写入失败不回滚物品交付，查询时必须标明可能缺失 |
 | `plugin_settings` | 运行时持久设置 | 如手续费启用状态、每张手续费、财库选择；管理员命令改这里，重启后仍有效 |
+
+`voucher_batches` 与 `escrow_*` 只保存**已生效发行**的权威行：只有在 `ACTIVATE_BATCH` 的同一个 SQLite 事务中才插入批次（ACTIVE）、奖励定义、`escrow_items` 初始单位数和 `escrow_currency` 初始余额。`ACTIVATE_BATCH` 之前，已扣除但尚未生效的发行投入只存在于 `ISSUE` 的不可变请求快照与 `voucher_transaction_steps` 的写前证据中，不能在权威托管表里提前出现半额余额；这样发行失败补偿直接依据步骤证据退回并把交易标 `FAILED`，不会遗留孤儿托管行。
 
 #### `voucher_batches` 关键列
 
@@ -194,13 +201,25 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 
 1. **SNAPSHOT**：创建 `ISSUE` 操作并持久化不可变请求、预分配 `batch_id`、完整奖励快照、托管总量和手续费计算。此时无外部副作用。
 2. **FEE_WITHDRAW**（若收费）：通过 Vault 从发行人扣除“每张手续费 × 发行总数”。这是独立步骤并记录响应与证据。
-3. **FEE_TREASURY_DEPOSIT**：把扣除的手续费存入配置的真实财库；只有 Vault 确认财库入账后才生成/确认 `treasury_transactions` 的 CONFIRMED。两步都完成才叫手续费已收；若部分完成或不确定，进入补偿/恢复，不能当作收入。
-4. **TAKE_ESCROW_ITEMS**：在主线程重新核对发行人来源物品未被移动；逐个奖励项扣除应付物品并保存往返校验过的完整快照及单位数，写入 `escrow_items`。操作后玩家不再持有这些物品，账上形成等额托管。
-5. **TAKE_ESCROW_CURRENCY**：通过 Vault 从发行人扣除“每张货币总额 × 发行总数”，确认成功后记入 `escrow_currency.outstanding_minor`。
-6. **ACTIVATE_BATCH**：仅在托管物品与货币都 `DONE` 后，用一个 SQLite 事务写入 `voucher_batches(ACTIVE)`、`voucher_rewards`、托管初始余额和 claim 所需结构，并把发行交易推进到可发券状态。
-7. **DELIVER_VOUCHERS**：构造该批次兑换券并发放给发行人——优先背包，放不下的作为普通掉落生成在发行人位置；实体生成或入包确认后标记 DONE，然后 COMPLETED。
+3. **FEE_TREASURY_DEPOSIT**：把扣除的手续费存入配置的真实财库；只有 Vault 确认财库入账后才生成/确认 `treasury_transactions` 的 CONFIRMED。两步都完成表示手续费已真实到账；若随后发行在当前交易中终止，按补偿冲正且不算最终收入。部分完成或不确定时进入补偿/恢复，不能当作收入。
+4. **TAKE_ESCROW_ITEMS**：在主线程重新核对发行人来源物品未被移动；逐个奖励项扣除应付物品并保存往返校验过的完整快照及实际取走数量。**本步只把实际取走的物品证据写入 `voucher_transaction_steps`（及发行快照），不写 `escrow_items` 权威余额表**；批次尚未生效，这些物品尚不是可用余额。
+5. **TAKE_ESCROW_CURRENCY**：通过 Vault 从发行人扣除“每张货币总额 × 发行总数”，确认后把响应证据和金额写入步骤记录；**此时不写 `escrow_currency` 权威余额表**。
+6. **ACTIVATE_BATCH**：仅在物品与货币托管步骤都 `DONE` 后，用一个 SQLite 事务写入 `voucher_batches(ACTIVE)`、`voucher_rewards`、`escrow_items` 初始单位数（= 发行总数）和 `escrow_currency` 初始余额（= 每张货币总额 × 发行总数），并把发行交易推进到可发券状态。**这是发行的经济生效点**：从这一刻起批次已足额担保，手续费视为成功发行所得且不退，托管资产锁定，不能走发行失败退款。
+7. **DELIVER_VOUCHERS（按块）**：批次生效后按 `total_quantity` 与兑换券物品最大堆叠数把发行总数拆成确定的多块（例如每块最多一个最大堆叠），每块是单独的写前步骤 `DELIVER_VOUCHERS:<chunk_no>`，记录块号、数量和所属范围。每个块在主线程原子地构造相应数量的兑换券并发给发行人——优先背包，放不下的作为普通掉落生成在发行人位置；入包或掉落实体生成确认后把该块标 `DONE`，并在证据中记录实际数量与入包/掉落结果。已 `DONE` 的块永不重发；所有块都 `DONE` 后才把 `ISSUE` 标 `COMPLETED`。
 
-只有完整完成的成功发行才保留手续费。未完成发行通过记录的补偿或恢复步骤处理，不能留下没有足额托管却 ACTIVE 的批次。顺序上先扣费、再物品、再货币、再激活，最后发券；每一步的意图都在执行前落盘。
+每一步的意图都在执行前落盘；先扣费、再物品、再货币、再激活，最后分块发券。未到 `ACTIVATE_BATCH` 的失败按下一小节补偿；已生效后的发券问题只能推进剩余 `PENDING` 块或按 5.7 处理不确定块，不能留下没有足额托管的 ACTIVE 批次，也不能把未生效发行当成功。
+
+#### 发行未生效前的失败补偿
+
+补偿只针对 **`ACTIVATE_BATCH` 尚未提交**的发行：此时没有生效批次，也没有任何有效兑换券或领取 claim；`escrow_items`/`escrow_currency` 的权威行尚未建立，已扣物品与货币只是步骤快照中的待生效投入。确定失败后，在原 `ISSUE` 交易下按**后发生先冲回**的顺序追加补偿步骤（每一步仍是写前记录的外部副作用）：
+
+1. **已从发行人扣除的货币投入**：按步骤证据已确认扣除的金额对发行人 `depositPlayer`；响应确认后只更新补偿步骤证据。不能只改数据库却不真实退回。
+2. **已取走的物品投入**：把步骤证据证明已经从发行人扣除的物品项按完整快照退回发行人（背包优先，溢出为发行人位置的普通掉落）；确认退回后把补偿步骤标 `DONE`。尚未开始的物品扣除步骤不得再执行。
+3. **手续费冲正**：若只完成了从发行人扣款、尚未向财库入账，则把已扣金额退回发行人。若手续费已确认存入真实财库账户，则从该真实财库账户扣回等额（银行用对应 `bankWithdraw`，财库玩家账户用 `withdrawPlayer`）再存回发行人；在 `treasury_transactions` 记录冲正证据，手续费不得记为已收收入。
+4. **收尾**：以上补偿全部 `DONE` 后，才把 `ISSUE` 交易标为 `FAILED`。权威的 `voucher_batches`、`voucher_rewards`、`escrow_items`、`escrow_currency` 从未写入（或随同一 SQLite 事务未提交），因此无需也不得再清零一份不存在的生效托管；不发放兑换券、不创建 claim、不产生可兑换额度。相关 `treasury_transactions` 标为已冲正或未收入。
+5. **补偿不确定**：任何退回、财库扣回或入账结果不明，整笔交易进入 `RECOVERY_REQUIRED`，按 5.7 由管理员裁决。若财库账户余额不足导致无法扣回，也不能从其他托管资产垫付；手续费保持“未生效发行、未收入”并等待恢复。管理员只能确认已生效或授权一次重试，不能直接把未生效发行的手续费记为收入。
+
+`ACTIVATE_BATCH` 是发行的经济生效点：一旦提交，批次已足额担保并可能已发出兑换券，**不能回滚发行、退还托管或退还手续费**；后续发券或恢复问题只能推进剩余 `PENDING` 块、按 5.7 冻结未知块，不能改走“发行失败补偿”。`ACTIVATE_BATCH` 与 `DELIVER_VOUCHERS` 分块均各自写前落盘，因此“批次已生效但券只发了一部分”的状态可恢复：已 `DONE` 的块记录为已交付，只有结果不明的当前块需要管理员确认已交付或授权一次补发，后续 `PENDING` 块继续按原计划发放。
 
 ### 5.3 兑换（REDEEM）
 
@@ -233,7 +252,7 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 ### 5.6 转让（TRANSFER）
 
 - `/myvoucher transfer` 是 FREE 批次的在线交付便捷命令，不是所有权登记，也不进入兑换额度账。它只检查发送者确实持有的该批有效券数量，接收者在线，并在主线程把指定数量匹配物品移入接收者背包；放不下的按普通掉落落在接收者位置。
-- 成功后可尽力写入一条转让日志（含发送者、接收者、批次、数量、时间）。日志写入失败不回滚已经完成的物品交付，也不影响任何人的兑换权。
+- 成功后可尽力向独立表 `voucher_transfer_logs` 追加一条转让日志（发送者、接收者、批次、数量、时间）。它是非权威的审计辅助，不放进 `voucher_transactions` 操作状态机；日志写入失败不回滚已经完成的物品交付，也不影响任何人的兑换权。查询到的转让历史必须声明该日志可能因写入失败而缺失。
 - BOUND 券不通过该命令转让；其普通物理移动仍可能存在，但不改变绑定兑换人。
 
 ### 5.7 人工恢复（RECOVERY）
@@ -269,6 +288,7 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 ### 6.4 财库（手续费收款）
 
 - 配置支持两种真实财库：Vault 银行账户（要求 `hasBankSupport()`）、或管理员指定的财库玩家 UUID（走普通 `depositPlayer`）。两者都不可用时手续费不能启用；管理员开启收费前必须先验证财库真实可用。
+- 财库收款通过接口（包结构中的 `TreasuryProvider`）抽象可用性检查、从发行人扣款、向财库入账与冲正，不能假设所有 Vault 经济插件都支持银行账户。草案中的 `boolean deposit(UUID issuer, BigDecimal amount)` 简化签名已被取代：发行人付款人与财库收款人是不同账户，且一次调用无法表达“明确成功/明确失败/结果不明”和 Vault 证据。阶段 3 定稿的接口应返回结构化结果（阶段结果 + 金额/账户/响应证据），或提供能区分同样状态的操作方法，而不是只返回 boolean。
 - 收费由两个外部步骤组成：从发行人处扣款；向财库入账。`treasury_transactions` 记录每步请求/响应；只有两步均确认，才把该笔标为 `CONFIRMED`。如果扣款成功而入账失败或不明，转入补偿/恢复，绝不记为已收，也不把发行当成功。
 - 手续费默认关闭（`enabled: false`），示例金额每张 `10.00`；管理员可用命令修改并持久化。启用手续费但财库不可用时，发行被拒绝；不能自动当作免费发行。
 
@@ -289,6 +309,22 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 - 需要保留附魔、耐久、名称、Lore、PDC、属性、容器内容等全部数据；"可往返"由实际校验证明，不靠类型白名单。
 - 恢复时使用保存的完整快照。反序列化失败、或自定义物品在还原后不再被对应 provider 识别为同一物品时，进入人工核查，绝不静默替换成普通物品或近似物品。
 - 自定义物品适配器只在对应插件已加载时启用；保存 provider 名、物品 ID、材质等辅助信息，但始终保留完整序列化数据作为恢复依据。
+
+### 7.3 自定义物品适配接口（阶段 5）
+
+阶段 5 在 `integration/oraxen`、`integration/nexo` 中以统一接口隔离具体插件 API，计划形态如下；最终方法签名在实现前按目标服务器实际安装的 Oraxen/Nexo 版本核验，不把本段视为已实现 API：
+
+```java
+public interface CustomItemProvider {
+    String providerName();
+    boolean isAvailable();
+    boolean isCustomItem(ItemStack item);
+    String getItemId(ItemStack item);
+    ItemStack createItem(String itemId, int amount);
+}
+```
+
+实现划分为 `VanillaItemProvider`、`OraxenItemProvider`、`NexoItemProvider`。托管和恢复不能只保存自定义物品 ID，必须同时保存完整 ItemStack 序列化快照，并可在辅助元数据中记录 Provider 名称、自定义物品 ID、原始 Material 和序列化数据版本，以保留附魔、Lore、属性、耐久、PDC 等数据。
 
 ## 8. 多语言与本地化
 
@@ -340,7 +376,7 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 ## 10. 查询、审计与备份
 
 - `/myvoucher list` 在 FREE 无记名模型下不能列出“我持有的券”；它展示“我发行的批次 + 我的兑换/领取记录”，其余信息来自实际物品和批次查询。
-- `/myvoucher history` 与管理员历史来自 `voucher_transactions`、claim、`audit_events` 与尽力而为的转让日志；必须标明 FREE 转让日志不完整。敏感操作日志记录 UUID/交易号/批次号，不把完整序列化物品或无用隐私写进普通日志。
+- `/myvoucher history` 与管理员历史来自 `voucher_transactions`、claim、`audit_events` 与 `voucher_transfer_logs` 中尽力而为的转让日志；必须标明 FREE 转让日志可能缺失、不完整。敏感操作日志记录 UUID/交易号/批次号，不把完整序列化物品或无用隐私写进普通日志。
 - 备份使用 SQLite 一致性备份方式生成单文件快照并做 `PRAGMA integrity_check`，不要直接复制正在写的裸文件或漏掉 WAL。备份本身记录操作者与结果；恢复流程需要停服并验证 schema 版本。备份路径/保留策略可配置，管理员命令应返回实际结果。
 - 数据库迁移、备份与恢复测试是阶段 6 的硬门槛，见 PRD 第 15 节。
 
@@ -352,7 +388,7 @@ PENDING ──提交意图──▶ STARTED ──确认结果──▶ DONE
 | SQLite 集成测试 | 临时数据库文件上执行迁移、唯一约束、条件扣减、并发最后一张、事务回滚、escrow 归因、备份/恢复 |
 | MockBukkit 流程测试 | 命令、监听器、背包扣除、兑换/发行/领取的主流程，用假 Vault/Economy 和可控时钟；验证失败路径不发第二份 |
 | 真实 Paper 集成测试 | PDC、完整 ItemStack 往返、同批堆叠/拆分、普通掉落生成与消失边界、Vault 真实 API 交互、Oraxen/Nexo 适配（已安装时） |
-| 故障注入 | 每个关键步骤在 `STARTED` 后、结果保存前杀进程：扣款后、扣物品后、占名额后、扣券后、物品入包后、掉落生成后、Vault 入账后、到期生成返还中、领取交付中；重启后必须是可解释的已完成或恢复待裁决，不能自动多发 |
+| 故障注入 | 每个关键步骤在 `STARTED` 后、结果保存前杀进程：手续费存入财库后、发行扣物品后、扣货币后、占名额后、扣券后、物品入包后、掉落生成后、激活批次后分块发券中途、Vault 入账后、到期生成返还中、领取交付中；重启后必须是可解释的已完成、按规则补偿/恢复待裁决，不能自动多发 |
 
 最低安全测试集必须包含：复制/伪造兑换券不增额度、并发兑换不超额、旧券/过期券拒绝、无效 PDC 拒绝、重启恢复、数据库失败回滚、奖励结果不明不自动重发、管理员裁决一次上限、手续费不到账不得发行成功、无 Vault 不启用插件。
 

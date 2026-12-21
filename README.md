@@ -32,18 +32,32 @@ On Unix-like systems use `./gradlew clean test` and `./gradlew build`.
 
 The built artifact is written to `build/libs/myVoucher-0.1.0-SNAPSHOT.jar`. It carries `plugin.yml` and `config.yml` and is loadable once placed beside a running Vault plugin with an enabled economy provider. Voucher behavior is still intentionally absent until later tasks.
 
+## Installation
+
+1. Build the JAR as described above.
+2. Install **Vault** and an enabled Vault economy provider on a Paper 26.4.1 server. The acceptance baseline uses **EssentialsX Economy**; neither Vault nor the provider is bundled into `myVoucher.jar`.
+3. Stop the server, place `myVoucher-0.1.0-SNAPSHOT.jar` in `plugins/`, and start the server.
+4. Check the console for a line like `myVoucher enabled: economy provider=EssentialsX Economy, ..., effectiveCurrencyScale=2`. If Vault or its economy provider is unavailable, myVoucher disables itself and logs the reason.
+5. Edit `plugins/myVoucher/config.yml` if needed, then restart (or reload according to your server workflow). At T003 the available command is `/myvoucher` / `/myvoucher help`.
+
 ## Documentation
 
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Glossary](GLOSSARY.md)
 - [Architecture decision records](docs/adr)
+- [Test plan](docs/TEST_PLAN.md)
+- [Security model](docs/SECURITY.md)
+- [Recovery and manual review runbook](docs/RECOVERY.md)
+- [Database implementation notes](docs/DATABASE.md)
+- [Tasks and version roadmap](docs/TASKS.md)
+- [Changelog](docs/CHANGELOG.md)
 - [Agent development rules](AGENTS.md)
 
 ## Notes
 
 - The project uses JUnit Jupiter 6.1.3 because the current MockBukkit 26.3 line requires it.
-- Main code compiles against Paper API `26.4.1.build.81-alpha`. MockBukkit's newest published artifact (`4.134.1`) validates that its test runtime is Paper API `26.3.build.272-stable`, so the MockBukkit test classpaths are temporarily pinned to that exact matching API. Current tests use MockBukkit and fake Vault/Economy services for lifecycle and detection; real Paper 26.4.1 + Vault + EssentialsX behavior still needs server-side integration tests; remove this split once MockBukkit publishes a 26.4 line.
+- Main code compiles against Paper API `26.4.1.build.81-alpha`. MockBukkit's newest published artifact (`4.134.1`) validates that its test runtime is Paper API `26.3.build.272-stable`, so the MockBukkit test classpaths are temporarily pinned to that exact matching API. Current tests use MockBukkit and fake Vault/Economy services for lifecycle, detection, commands and i18n; bootstrap/command behavior was also verified on a real Paper 26.4.1 + Vault + EssentialsX server. Later business behavior still requires real-server integration tests; remove this split once MockBukkit publishes a 26.4 line.
 - The build was verified with Microsoft Build of OpenJDK 25.0.5.1 and Gradle 9.6.1.
 - VaultAPI, Vault, EssentialsX and any other economy provider are runtime server dependencies and are not bundled; main code imports only the Vault public economy API.
 - The initial i18n message service and bundled `zh_CN` / `en_US` catalogs are implemented for commands. Voucher item name/Lore localization will be added together with the item features.
@@ -60,3 +74,12 @@ A workspace-local Paper test server may exist at `TEST/Paper-26.4.1/`; it is ign
 ## License
 
 myVoucher is licensed under the **GNU General Public License v3.0 only** (`GPL-3.0-only`). See [LICENSE](LICENSE) for the complete license text.
+
+## References
+
+- [PaperMC development documentation](https://docs.papermc.io/paper/getting-started/)
+- [Paper plugin lifecycle](https://docs.papermc.io/paper/dev/how-do-plugins-work/)
+- [Paper plugin.yml reference](https://docs.papermc.io/paper/dev/plugin-yml/)
+- [Vault API repository](https://github.com/MilkBowl/VaultAPI)
+- [Oraxen developer API](https://docs.oraxen.com/developers/api)
+- [EssentialsX downloads](https://essentialsx.net/downloads)
